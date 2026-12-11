@@ -11,6 +11,8 @@ A Discord moderation + personality bot built around Uriel, the Demon-like Judge 
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
 - **🎚️ Permission tiers** — server owner → full perms → staff rank ladder → event winners, with hard protections (Slime, owner, protected roles) and a full staff hierarchy
 - **🌴 On Leave button** — one-click role strip for staff going on break
+- **⏳ Warm-up curve** — ice-cold to strangers, thaws as you talk to him (stranger → acquaintance → regular → companion, with a 30-day decay); only conversation *counts* persist, never message content
+- **💔 Flirt guard** — "marry me" / "love me" gets an instant cold rejection, then Uriel ignores that user for an hour (server owner exempt); zero API cost
 - **🔐 Privacy** — the model is stateless (no conversation history), never relays one user's info to another, and its output is sanitized (mentions stripped, `@everyone` neutralized)
 - **🗄️ Optional Postgres** — Neon via `DATABASE_URL`, or plain JSON file when unset; automatic fallback either way
 
@@ -32,6 +34,7 @@ npm start
 | `GROQ_MODEL` | optional | Default `openai/gpt-oss-120b` |
 | `GROK_COOLDOWN_MS` | optional | Per-user gap between model calls (default `5000`) |
 | `AI_STYLE` | optional | `0` = static roasts/verdicts only (free) |
+| `FLIRT_SILENCE_MS` | optional | Silence after a flirt rejection (default `3600000` = 1 hour) |
 | `POOF_SUCCESS_REPLY` | optional | Static poof line; set empty to keep poofs silent |
 
 ### Discord Developer Portal

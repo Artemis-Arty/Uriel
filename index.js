@@ -393,9 +393,10 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
 const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const GROQ_URL =
   process.env.GROQ_URL || "https://api.groq.com/openai/v1/chat/completions";
-// Hard ceiling on chat replies. The persona asks for 1-2 sentences;
-// this stops any runaway generation from ever posting a wall of text.
-// Raise it via GROQ_MAX_TOKENS if you ever want longer replies.
+// NOMINAL reply budget. The persona keeps replies to 1-2 sentences, so
+// this is normally plenty; if a reply ever gets cut mid-sentence it is
+// automatically retried once with 3x this budget (rare by design) so a
+// word is never broken. Raise it via GROQ_MAX_TOKENS if you prefer.
 const GROQ_MAX_TOKENS = Number(process.env.GROQ_MAX_TOKENS) || 200;
 const GROQ_TEMPERATURE = 0.8;
 
@@ -2654,36 +2655,89 @@ function buildNlpSystemPrompt() {
   return `${urielPersona}\n\n${NLP_COMMAND_BRIEF}`;
 }
 
+// If a reply was still cut after the retry, trim the dangling fragment
+// so a broken word or half sentence is NEVER posted.
+function cutAtSentenceBoundary(text) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return "";
+
+  const lastEnd = Math.max(
+    trimmed.lastIndexOf("."),
+    trimmed.lastIndexOf("!"),
+    trimmed.lastIndexOf("?"),
+    trimmed.lastIndexOf("…")
+  );
+
+  // Keep the completed sentences when they make up most of the reply.
+  if (lastEnd >= Math.floor(trimmed.length * 0.5)) {
+    return trimmed.slice(0, lastEnd + 1).trim();
+  }
+
+  // Otherwise cut at the last whole word - never mid-word.
+  const lastSpace = trimmed.lastIndexOf(" ");
+  return lastSpace > 0 ? `${trimmed.slice(0, lastSpace)}…` : trimmed;
+}
+
 // Shared Groq request. Everything the model emits goes through this.
+//
+// max_tokens is a NOMINAL budget, not a wall: if a reply gets cut
+// mid-sentence (finish_reason "length"), it is retried once with 3x the
+// budget so the sentence can finish. The persona keeps replies short,
+// so this path is rare by design - it exists only so a word is never
+// split in half.
 async function groqChat(
   systemPrompt,
   userLine,
   { maxTokens = GROQ_MAX_TOKENS, temperature = GROQ_TEMPERATURE } = {}
 ) {
-  const response = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${GROQ_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: GROQ_MODEL,
-      temperature,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userLine },
-      ],
-    }),
-  });
+  const send = async (tokens) => {
+    const response = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        temperature,
+        max_tokens: tokens,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userLine },
+        ],
+      }),
+    });
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`Groq ${response.status}: ${truncate(body, 300)}`);
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      throw new Error(`Groq ${response.status}: ${truncate(body, 300)}`);
+    }
+
+    const data = await response.json();
+    const choice = data?.choices?.[0];
+
+    return {
+      content: choice?.message?.content?.trim() || "",
+      truncated: choice?.finish_reason === "length",
+    };
+  };
+
+  const first = await send(maxTokens);
+
+  if (!first.truncated) return first.content;
+
+  // Cut mid-sentence: one bigger budget so the thought can complete.
+  try {
+    const second = await send(Math.min(maxTokens * 3, 1000));
+
+    if (second.content && !second.truncated) return second.content;
+    if (second.content) return cutAtSentenceBoundary(second.content);
+  } catch (error) {
+    console.error("❌ Completion retry failed:", error);
   }
 
-  const data = await response.json();
-  return data?.choices?.[0]?.message?.content?.trim() || "";
+  // Retry failed too - still never post a broken fragment.
+  return cutAtSentenceBoundary(first.content);
 }
 
 // Strip anything the model should never emit into a channel: COMMAND
