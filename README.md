@@ -7,6 +7,7 @@ A Discord moderation + personality bot built around Uriel, the Demon-like Judge 
 ## Features
 
 - **💬 NLP chat** — `@Uriel` or DM him and he replies in character (universal `LLM_API_KEY` — any provider's key works, auto-detected — OpenRouter primary with automatic Groq fallback), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
+- **🔐 Admin mode** — send the password (`urielxartemis` by default) in Uriel's DMs and roleplay turns off for 30 minutes: he answers anything about roles, members and every permission from a live server snapshot, and can *propose* changes (roles, permissions, kick/ban) — each one always waits for an ✅/❌ confirmation, while plain reads need none
 - **💨 Poof** — reply to a message with `poof` (or `poof: reason`, or `/poof <id>`) to delete it, followed by an in-character verdict
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
 - **🎚️ Permission tiers** — server owner → full perms → staff rank ladder → event winners, with hard protections (Slime, owner, protected roles) and a full staff hierarchy
@@ -31,6 +32,8 @@ npm start
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
 | `LLM_API_KEY` | for NLP | **Universal** — any provider's key (`sk-or-…` = OpenRouter, `gsk_…` = Groq, anything else needs `LLM_URL`+`LLM_MODEL`) — without it, mentions fall back to static roasts |
 | `LLM_URL` / `LLM_MODEL` | optional | Endpoint + model for keys the bot can't recognize by prefix |
+| `ADMIN_PASSWORD` | optional | DM password that opens admin mode (default `urielxartemis`) |
+| `ADMIN_SESSION_MS` | optional | Admin session length (default `1800000` = 30 min) |
 | `DATABASE_URL` | optional | Neon/Postgres connection string — without it, data lives in `uriel_data.json` |
 | `OPENROUTER_MODEL` | optional | Default `openrouter/free` (auto-routes to a free model — $0 but 50 req/day, 1,000 after $10 credits) |
 | `GROQ_API_KEY` | optional | Fallback provider — used automatically whenever OpenRouter is unavailable (rate limit, outage, no key) |
