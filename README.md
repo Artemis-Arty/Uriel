@@ -6,7 +6,7 @@ A Discord moderation + personality bot built around Uriel, the Demon-like Judge 
 
 ## Features
 
-- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (Groq API), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
+- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (OpenRouter API), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
 - **💨 Poof** — reply to a message with `poof` (or `poof: reason`, or `/poof <id>`) to delete it, followed by an in-character verdict
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
 - **🎚️ Permission tiers** — server owner → full perms → staff rank ladder → event winners, with hard protections (Slime, owner, protected roles) and a full staff hierarchy
@@ -29,10 +29,10 @@ npm start
 | Variable | Required | Purpose |
 |---|---|---|
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
-| `GROQ_API_KEY` | for NLP | Key from <https://console.groq.com/keys> — without it, mentions fall back to static roasts |
+| `OPENROUTER_API_KEY` | for NLP | Key from <https://openrouter.ai/settings/keys> — without it, mentions fall back to static roasts |
 | `DATABASE_URL` | optional | Neon/Postgres connection string — without it, data lives in `uriel_data.json` |
-| `GROQ_MODEL` | optional | Default `openai/gpt-oss-120b` |
-| `GROK_COOLDOWN_MS` | optional | Per-user gap between model calls (default `5000`) |
+| `OPENROUTER_MODEL` | optional | Default `openrouter/free` (auto-routes to a free model — $0 but 50 req/day, 1,000 after $10 credits) |
+| `CHAT_COOLDOWN_MS` | optional | Per-user gap between model calls (default `5000`) |
 | `AI_STYLE` | optional | `0` = static roasts/verdicts only (free) |
 | `FLIRT_SILENCE_MS` | optional | Silence after a flirt rejection (default `3600000` = 1 hour) |
 | `POOF_SUCCESS_REPLY` | optional | Static poof line; set empty to keep poofs silent |
@@ -49,13 +49,14 @@ npm start
 |---|---|---|
 | `poof` / `poof: reason` (as a reply) | authorized | Delete the replied message |
 | `/poof <message_id>` | authorized | Delete by ID (no Message Content intent needed) |
-| `uriel help` / `!help` | anyone | Help embed with your access level |
-| `uriel ping` / `!ping` | anyone | Diagnostics (intents, counts) |
+| `/help` | staff (ladder roles / owner / peak) | Help embed with your access level |
 | `poofperm grant\|revoke\|list @user` | peak | Event winner tier |
 | `poofperm staff grant\|revoke\|list @user` | peak | Staff rank-ladder tier |
 | `poofleave setup` | owner / Co-Owner | Post the On Leave button |
 
 Prefixes accepted: `uriel`, `poofie`, `p!`, `p.`, `!`, `.`, `?`, `$`, `;`
+
+> **Removed:** `ping` and `status` no longer exist in any form (prefix or slash). The prefix forms of help (`uriel help`, `!help`) never reply either — `/help` is the only menu.
 
 ## Persona
 
@@ -64,9 +65,9 @@ Edit **`uriel_prompt.txt`** and restart to change Uriel's personality. A built-i
 ## Storage
 
 - **No `DATABASE_URL`** → `uriel_data.json` (debounced, atomic writes, auto-migrates legacy `poofie_data.json`)
-- **`DATABASE_URL` set** → three Postgres tables (`event_winners`, `staff_poof`, `on_leave`), created automatically
+- **`DATABASE_URL` set** → four Postgres tables (`event_winners`, `staff_poof`, `on_leave`, `interactions`), created automatically
 - DB unreachable at boot or on write → clean fallback to JSON, never a dead bot
 
 ## Stack
 
-[discord.js](https://discord.js.org) · [Groq](https://console.groq.com) · [Neon](https://neon.tech) (optional) · Node ≥ 18
+[discord.js](https://discord.js.org) · [OpenRouter](https://openrouter.ai) · [Neon](https://neon.tech) (optional) · Node ≥ 18
