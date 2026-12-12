@@ -441,8 +441,10 @@ const GROQ_URL =
 const CLOUDFLARE_ACCOUNT_ID =
   process.env.CLOUDFLARE_ACCOUNT_ID || "97b293581fcd802812e046eb6da49087";
 const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
+// NOTE: the plain "@cf/meta/llama-3.1-8b-instruct" id was deprecated on
+// 2026-05-30 (HTTP 410). "-fp8" is its live successor in the catalog.
 const CLOUDFLARE_MODEL =
-  process.env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+  process.env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.1-8b-instruct-fp8";
 const CLOUDFLARE_URL =
   process.env.CLOUDFLARE_URL ||
   `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`;
@@ -2795,9 +2797,10 @@ function cutAtSentenceBoundary(text) {
 //
 // max_tokens is a NOMINAL budget, not a wall: if a reply gets cut
 // mid-sentence (finish_reason "length"), it is retried once with 3x the
-// budget so the sentence can finish. The persona keeps replies short,
-// so this path is rare by design - it exists only so a word is never
-// split in half.
+// budget so the sentence can finish. The same retry rescues a reply that
+// came back EMPTY because a reasoning model spent the whole budget on
+// thinking. The persona keeps replies short, so this path is rare by
+// design - it exists only so a word is never split in half.
 const providerPenalty = new Map(); // provider name -> until-ms timestamp
 const PROVIDER_PENALTY_MS = 10 * 60 * 1000;
 
@@ -2838,14 +2841,25 @@ async function sendWithProvider(
     const data = await response.json();
     const choice = data?.choices?.[0];
     const content = choice?.message?.content?.trim() || "";
+    const finishReason = choice?.finish_reason || "";
 
-    // An empty completion is useless - treat it as a failure so the
-    // fallback provider gets its turn.
-    if (!content) throw new Error(`${provider.name}: empty completion`);
+    // Empty completion: a reasoning model (gpt-oss, some free router
+    // models) can burn the whole budget on thinking, so finish_reason
+    // is "length" with nothing left for the reply. Report that as
+    // truncated instead of failing - the 3x retry below then gets a
+    // shot at a usable answer. A genuinely empty reply (finish_reason
+    // "stop"/"content_filter"/...) still fails so the fallback
+    // provider gets its turn.
+    if (!content) {
+      if (finishReason === "length") return { content: "", truncated: true };
+      throw new Error(
+        `${provider.name}: empty completion${finishReason ? ` (finish_reason: ${finishReason})` : ""}`
+      );
+    }
 
     return {
       content,
-      truncated: choice?.finish_reason === "length",
+      truncated: finishReason === "length",
     };
   };
 
@@ -2853,7 +2867,8 @@ async function sendWithProvider(
 
   if (!first.truncated) return first.content;
 
-  // Cut mid-sentence: one bigger budget so the thought can complete.
+  // Cut mid-sentence (or the budget was spent on thinking): one bigger
+  // budget so the thought can finish.
   try {
     const second = await send(Math.min(maxTokens * 3, 1000));
 
@@ -2863,8 +2878,12 @@ async function sendWithProvider(
     console.error("❌ Completion retry failed:", error);
   }
 
-  // Retry failed too - still never post a broken fragment.
-  return cutAtSentenceBoundary(first.content);
+  // Retry failed or still produced nothing - never post an empty or
+  // broken fragment; let the fallback provider have its turn instead.
+  if (first.content) return cutAtSentenceBoundary(first.content);
+  throw new Error(
+    `${provider.name}: empty completion after retry (finish_reason: length)`
+  );
 }
 
 async function llmChat(

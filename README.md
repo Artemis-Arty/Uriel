@@ -33,7 +33,7 @@ npm start
 | `CLOUDFLARE_API_TOKEN` | for NLP | **Primary provider** — Workers AI token from the Cloudflare dashboard (My Profile → API Tokens → "Workers AI" template) — without it, the chain falls through to `LLM_API_KEY`/OpenRouter/Groq |
 | `LLM_API_KEY` | optional | Universal secondary key — any provider's key (`sk-or-…` = OpenRouter, `gsk_…` = Groq, anything else needs `LLM_URL`+`LLM_MODEL`) |
 | `LLM_URL` / `LLM_MODEL` | optional | Endpoint + model for keys the bot can't recognize by prefix |
-| `CLOUDFLARE_MODEL` | optional | Default `@cf/meta/llama-3.1-8b-instruct` (any Workers AI text model) |
+| `CLOUDFLARE_MODEL` | optional | Default `@cf/meta/llama-3.1-8b-instruct-fp8` (any Workers AI text model) |
 | `ADMIN_PASSWORD` | optional | DM password that opens admin mode (default `urielxartemis`) |
 | `ADMIN_SESSION_MS` | optional | Admin session length (default `1800000` = 30 min) |
 | `DATABASE_URL` | optional | Neon/Postgres connection string — without it, data lives in `uriel_data.json` |
