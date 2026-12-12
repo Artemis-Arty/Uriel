@@ -426,6 +426,28 @@ const GROQ_URL =
   process.env.GROQ_URL || "https://api.groq.com/openai/v1/chat/completions";
 
 // =========================
+// CLOUDFLARE WORKERS AI (PRIMARY)
+// =========================
+// First provider tried; OpenRouter then Groq follow as automatic
+// fallbacks. Workers AI is OpenAI-compatible and runs on your own CF
+// account - the free plan includes a daily neuron allocation, so this
+// is the cheapest primary by far.
+//
+// Needs an API token with Workers AI permission:
+//   dash.cloudflare.com -> My Profile -> API Tokens -> Create Token ->
+//   "Workers AI" template -> copy it into CLOUDFLARE_API_TOKEN.
+// The account ID below is yours and can stay as-is (it is not secret);
+// override it via CLOUDFLARE_ACCOUNT_ID if the bot ever moves accounts.
+const CLOUDFLARE_ACCOUNT_ID =
+  process.env.CLOUDFLARE_ACCOUNT_ID || "97b293581fcd802812e046eb6da49087";
+const CLOUDFLARE_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
+const CLOUDFLARE_MODEL =
+  process.env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+const CLOUDFLARE_URL =
+  process.env.CLOUDFLARE_URL ||
+  `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`;
+
+// =========================
 // UNIVERSAL KEY
 // =========================
 // Swap keys all you want: paste ANY provider's key into LLM_API_KEY and
@@ -459,11 +481,21 @@ function detectProvider(key) {
   };
 }
 
-// Ordered provider list: OpenRouter first, anything custom in the
-// middle, Groq always last as the fallback. Deduped by key so the same
-// key in LLM_API_KEY and OPENROUTER_API_KEY is only tried once.
+// Ordered provider list: Cloudflare Workers AI first (the primary),
+// then anything custom, then OpenRouter, with Groq always last as the
+// fallback. Deduped by key so the same key in LLM_API_KEY and
+// OPENROUTER_API_KEY is only tried once.
 function buildProviders() {
   const candidates = [];
+
+  if (CLOUDFLARE_API_TOKEN) {
+    candidates.push({
+      name: "Cloudflare",
+      url: CLOUDFLARE_URL,
+      model: CLOUDFLARE_MODEL,
+      key: CLOUDFLARE_API_TOKEN,
+    });
+  }
 
   if (LLM_API_KEY) candidates.push(detectProvider(LLM_API_KEY));
   if (OPENROUTER_API_KEY) {
@@ -483,13 +515,22 @@ function buildProviders() {
     (provider) => provider.key && !seen.has(provider.key) && seen.add(provider.key)
   );
 
-  const rank = (name) => (name === "OpenRouter" ? 0 : name === "Groq" ? 2 : 1);
+  const rank = (name) =>
+    name === "Cloudflare"
+      ? 0
+      : name === "OpenRouter"
+        ? 1
+        : name === "Groq"
+          ? 3
+          : 2;
   return unique.sort((a, b) => rank(a.name) - rank(b.name));
 }
 
 // True when ANY provider is configured - NLP chat, AI roasts and AI poof
 // verdicts all light up as soon as one key exists.
-const HAS_LLM_KEY = Boolean(LLM_API_KEY || OPENROUTER_API_KEY || GROQ_API_KEY);
+const HAS_LLM_KEY = Boolean(
+  CLOUDFLARE_API_TOKEN || LLM_API_KEY || OPENROUTER_API_KEY || GROQ_API_KEY
+);
 
 // Per-user gap between two model calls. A second mention inside the
 // window gets a free static roast instead - zero API cost. Also matters
@@ -2743,9 +2784,10 @@ function cutAtSentenceBoundary(text) {
 
 // Shared model request. Everything the model emits goes through this.
 //
-// Providers come from buildProviders(): a universal LLM_API_KEY (any
-// provider, sniffed from the key) first, then explicit OPENROUTER_API_KEY,
-// with Groq always last as the fallback. A provider is
+// Providers come from buildProviders(): Cloudflare Workers AI first
+// (the primary), then a universal LLM_API_KEY (any provider, sniffed
+// from the key) / explicit OPENROUTER_API_KEY, with Groq always last
+// as the fallback. A provider is
 // skipped when it is unavailable - no key, HTTP error, rate limit (the
 // free OpenRouter tier is capped at 50 req/day), or network failure.
 // After any hard failure the provider is benched for 10 minutes so every

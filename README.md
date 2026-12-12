@@ -6,7 +6,7 @@ A Discord moderation + personality bot built around Uriel, the Demon-like Judge 
 
 ## Features
 
-- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (universal `LLM_API_KEY` — any provider's key works, auto-detected — OpenRouter primary with automatic Groq fallback), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
+- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (**Cloudflare Workers AI primary** on your own account — cheap free-tier neurons — with automatic fallback chain: Cloudflare → OpenRouter → Groq; universal `LLM_API_KEY` also works, auto-detected), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
 - **🔐 Admin mode** — send the password (`urielxartemis` by default) in Uriel's DMs and roleplay turns off for 30 minutes: he answers anything about roles, members and every permission from a live server snapshot, and can *propose* changes (roles, permissions, kick/ban) — each one always waits for an ✅/❌ confirmation, while plain reads need none
 - **💨 Poof** — reply to a message with `poof` (or `poof: reason`, or `/poof <id>`) to delete it, followed by an in-character verdict
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
@@ -30,8 +30,10 @@ npm start
 | Variable | Required | Purpose |
 |---|---|---|
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
-| `LLM_API_KEY` | for NLP | **Universal** — any provider's key (`sk-or-…` = OpenRouter, `gsk_…` = Groq, anything else needs `LLM_URL`+`LLM_MODEL`) — without it, mentions fall back to static roasts |
+| `CLOUDFLARE_API_TOKEN` | for NLP | **Primary provider** — Workers AI token from the Cloudflare dashboard (My Profile → API Tokens → "Workers AI" template) — without it, the chain falls through to `LLM_API_KEY`/OpenRouter/Groq |
+| `LLM_API_KEY` | optional | Universal secondary key — any provider's key (`sk-or-…` = OpenRouter, `gsk_…` = Groq, anything else needs `LLM_URL`+`LLM_MODEL`) |
 | `LLM_URL` / `LLM_MODEL` | optional | Endpoint + model for keys the bot can't recognize by prefix |
+| `CLOUDFLARE_MODEL` | optional | Default `@cf/meta/llama-3.1-8b-instruct` (any Workers AI text model) |
 | `ADMIN_PASSWORD` | optional | DM password that opens admin mode (default `urielxartemis`) |
 | `ADMIN_SESSION_MS` | optional | Admin session length (default `1800000` = 30 min) |
 | `DATABASE_URL` | optional | Neon/Postgres connection string — without it, data lives in `uriel_data.json` |
