@@ -3887,8 +3887,19 @@ client.on(Events.MessageCreate, async (message) => {
       if (await handleFlirtGuard(message, withoutMention)) return;
 
       // 4. No API key on either provider: keep the old static behaviour.
+      //    handleBotPing only roasts unauthorized MENTIONS - a DM has
+      //    no mention, so without this branch a keyless DM answered
+      //    with dead silence. Reply with something visible instead.
       if (!HAS_LLM_KEY) {
-        await handleBotPing(message);
+        if (isDM) {
+          await safeReply(
+            message,
+            "*[Uriel has no voice right now - his API key is not configured.]*",
+            NO_MENTIONS
+          );
+        } else {
+          await handleBotPing(message);
+        }
         return;
       }
 
