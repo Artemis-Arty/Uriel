@@ -30,9 +30,14 @@
  * - The DB is optional: unreachable at boot or on write means a clean
  *   fallback to JSON, never a dead bot.
  *
- * NLP (OPENROUTER)
- * - @mentions and DMs go to the OpenRouter chat API with the persona stored in
+ * NLP (OPENROUTER PRIMARY + GROQ FALLBACK)
+ * - LLM_API_KEY is universal: paste any provider's key and the endpoint
+ *   is detected from the key itself (sk-or- = OpenRouter, gsk_ = Groq,
+ *   anything else needs LLM_URL + LLM_MODEL).
+ * - @mentions and DMs go to the chat API with the persona stored in
  *   uriel_prompt.txt (NOT final - edit that file freely, restart to apply).
+ * - Groq is the automatic fallback: whenever OpenRouter is unavailable
+ *   (no key, rate limit, outage), the same request goes to Groq instead.
  * - The model may append a `COMMAND:` line; it is executed through the
  *   SAME prefix pipeline, so every permission / rank / cooldown check
  *   still applies. The model can never bypass them.
@@ -408,6 +413,81 @@ const OPENROUTER_URL =
 // word is never broken. Raise it via OPENROUTER_MAX_TOKENS if you prefer.
 const OPENROUTER_MAX_TOKENS = Number(process.env.OPENROUTER_MAX_TOKENS) || 200;
 const OPENROUTER_TEMPERATURE = 0.8;
+
+// Optional FALLBACK provider: Groq takes over automatically whenever
+// OpenRouter is unavailable - no key, rate limit (free models are capped
+// at 50 req/day), out of credits, outage, or a bad response. Both keys
+// set = OpenRouter first, Groq second. Only GROQ set = Groq runs alone.
+const GROQ_API_KEY = process.env.GROQ_API_KEY || "";
+const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+const GROQ_URL =
+  process.env.GROQ_URL || "https://api.groq.com/openai/v1/chat/completions";
+
+// =========================
+// UNIVERSAL KEY
+// =========================
+// Swap keys all you want: paste ANY provider's key into LLM_API_KEY and
+// the bot works out the endpoint + model from the key itself -
+//   sk-or-...  -> OpenRouter (model OPENROUTER_MODEL, default openrouter/free)
+//   gsk_...    -> Groq      (model GROQ_MODEL, default openai/gpt-oss-120b)
+//   anything else -> an OpenAI-compatible provider: set LLM_URL + LLM_MODEL
+//                    (URL/model are optional for the two keys above)
+// The explicit OPENROUTER_API_KEY / GROQ_API_KEY vars still work and are
+// tried too - same key in both places is deduped automatically.
+const LLM_API_KEY = process.env.LLM_API_KEY || "";
+const LLM_URL = process.env.LLM_URL || "";
+const LLM_MODEL = process.env.LLM_MODEL || "";
+
+// Which provider does a key belong to? Prefix sniffing only - no API
+// call, so detection costs nothing at boot.
+function detectProvider(key) {
+  if (key.startsWith("sk-or-")) {
+    return { name: "OpenRouter", url: OPENROUTER_URL, model: OPENROUTER_MODEL, key };
+  }
+  if (key.startsWith("gsk_")) {
+    return { name: "Groq", url: GROQ_URL, model: GROQ_MODEL, key };
+  }
+  // Unknown key: use LLM_URL/LLM_MODEL when set, else assume the
+  // OpenRouter-compatible endpoint (the bot will warn at boot).
+  return {
+    name: "Custom",
+    url: LLM_URL || OPENROUTER_URL,
+    model: LLM_MODEL || OPENROUTER_MODEL,
+    key,
+  };
+}
+
+// Ordered provider list: OpenRouter first, anything custom in the
+// middle, Groq always last as the fallback. Deduped by key so the same
+// key in LLM_API_KEY and OPENROUTER_API_KEY is only tried once.
+function buildProviders() {
+  const candidates = [];
+
+  if (LLM_API_KEY) candidates.push(detectProvider(LLM_API_KEY));
+  if (OPENROUTER_API_KEY) {
+    candidates.push({
+      name: "OpenRouter",
+      url: OPENROUTER_URL,
+      model: OPENROUTER_MODEL,
+      key: OPENROUTER_API_KEY,
+    });
+  }
+  if (GROQ_API_KEY) {
+    candidates.push({ name: "Groq", url: GROQ_URL, model: GROQ_MODEL, key: GROQ_API_KEY });
+  }
+
+  const seen = new Set();
+  const unique = candidates.filter(
+    (provider) => provider.key && !seen.has(provider.key) && seen.add(provider.key)
+  );
+
+  const rank = (name) => (name === "OpenRouter" ? 0 : name === "Groq" ? 2 : 1);
+  return unique.sort((a, b) => rank(a.name) - rank(b.name));
+}
+
+// True when ANY provider is configured - NLP chat, AI roasts and AI poof
+// verdicts all light up as soon as one key exists.
+const HAS_LLM_KEY = Boolean(LLM_API_KEY || OPENROUTER_API_KEY || GROQ_API_KEY);
 
 // Per-user gap between two model calls. A second mention inside the
 // window gets a free static roast instead - zero API cost. Also matters
@@ -1349,7 +1429,7 @@ async function sendRoast(
   // AI roast: only when styling is on, a key exists, and the caller
   // described the situation. NLP cooldowns deliberately pass no
   // situation so they stay free/static. Any failure -> static line.
-  if (AI_STYLE && OPENROUTER_API_KEY && situation) {
+  if (AI_STYLE && HAS_LLM_KEY && situation) {
     try {
       const line = await generateAiRoast(situation, message);
 
@@ -2115,7 +2195,7 @@ async function handlePoof(message, rawOverride = null) {
     // static line as fallback (POOF_SUCCESS_REPLY="" = silent poofs).
     let verdict = "";
 
-    if (AI_STYLE && OPENROUTER_API_KEY) {
+    if (AI_STYLE && HAS_LLM_KEY) {
       try {
         verdict = await generateAiVerdict(
           reason,
@@ -2346,7 +2426,7 @@ async function handleSlashPoof(interaction) {
     // In-character verdict: AI-styled when enabled, static fallback.
     let verdict = "💨 Judged and erased.";
 
-    if (AI_STYLE && OPENROUTER_API_KEY) {
+    if (AI_STYLE && HAS_LLM_KEY) {
       try {
         const line = await generateAiVerdict(
           reason,
@@ -2627,27 +2707,40 @@ function cutAtSentenceBoundary(text) {
   return lastSpace > 0 ? `${trimmed.slice(0, lastSpace)}…` : trimmed;
 }
 
-// Shared OpenRouter request. Everything the model emits goes through this.
+// Shared model request. Everything the model emits goes through this.
+//
+// Providers come from buildProviders(): a universal LLM_API_KEY (any
+// provider, sniffed from the key) first, then explicit OPENROUTER_API_KEY,
+// with Groq always last as the fallback. A provider is
+// skipped when it is unavailable - no key, HTTP error, rate limit (the
+// free OpenRouter tier is capped at 50 req/day), or network failure.
+// After any hard failure the provider is benched for 10 minutes so every
+// message does not pay a doomed round-trip first.
 //
 // max_tokens is a NOMINAL budget, not a wall: if a reply gets cut
 // mid-sentence (finish_reason "length"), it is retried once with 3x the
 // budget so the sentence can finish. The persona keeps replies short,
 // so this path is rare by design - it exists only so a word is never
 // split in half.
-async function llmChat(
+const providerPenalty = new Map(); // provider name -> until-ms timestamp
+const PROVIDER_PENALTY_MS = 10 * 60 * 1000;
+
+async function sendWithProvider(
+  provider,
   systemPrompt,
   userLine,
-  { maxTokens = OPENROUTER_MAX_TOKENS, temperature = OPENROUTER_TEMPERATURE } = {}
+  maxTokens,
+  temperature
 ) {
   const send = async (tokens) => {
-    const response = await fetch(OPENROUTER_URL, {
+    const response = await fetch(provider.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+        Authorization: `Bearer ${provider.key}`,
       },
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model: provider.model,
         temperature,
         max_tokens: tokens,
         messages: [
@@ -2659,14 +2752,23 @@ async function llmChat(
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
-      throw new Error(`OpenRouter ${response.status}: ${truncate(body, 300)}`);
+      const error = new Error(
+        `${provider.name} ${response.status}: ${truncate(body, 300)}`
+      );
+      error.status = response.status;
+      throw error;
     }
 
     const data = await response.json();
     const choice = data?.choices?.[0];
+    const content = choice?.message?.content?.trim() || "";
+
+    // An empty completion is useless - treat it as a failure so the
+    // fallback provider gets its turn.
+    if (!content) throw new Error(`${provider.name}: empty completion`);
 
     return {
-      content: choice?.message?.content?.trim() || "",
+      content,
       truncated: choice?.finish_reason === "length",
     };
   };
@@ -2687,6 +2789,57 @@ async function llmChat(
 
   // Retry failed too - still never post a broken fragment.
   return cutAtSentenceBoundary(first.content);
+}
+
+async function llmChat(
+  systemPrompt,
+  userLine,
+  { maxTokens = OPENROUTER_MAX_TOKENS, temperature = OPENROUTER_TEMPERATURE } = {}
+) {
+  const providers = buildProviders();
+
+  if (providers.length === 0) {
+    throw new Error(
+      "No API key configured (set LLM_API_KEY - any provider works - or OPENROUTER_API_KEY / GROQ_API_KEY)"
+    );
+  }
+
+  const now = Date.now();
+  let lastError = null;
+
+  for (const provider of providers) {
+    // Bench a provider that just failed hard - but only while an
+    // alternative exists; a single provider must keep trying.
+    const benched =
+      providers.length > 1 && (providerPenalty.get(provider.name) || 0) > now;
+
+    if (benched) continue;
+
+    try {
+      return await sendWithProvider(
+        provider,
+        systemPrompt,
+        userLine,
+        maxTokens,
+        temperature
+      );
+    } catch (error) {
+      lastError = error;
+
+      // Rate limit / out of credits / bad key / outage: stop wasting a
+      // request on this provider for a while.
+      providerPenalty.set(provider.name, Date.now() + PROVIDER_PENALTY_MS);
+
+      if (providers.length > 1) {
+        console.error(
+          `⚠️ ${provider.name} unavailable, trying fallback:`,
+          error.message
+        );
+      }
+    }
+  }
+
+  throw lastError || new Error("No provider could be reached");
 }
 
 // Strip anything the model should never emit into a channel: COMMAND
@@ -3042,8 +3195,8 @@ client.on(Events.MessageCreate, async (message) => {
       //    an OpenRouter key. Server owner is exempt.
       if (await handleFlirtGuard(message, withoutMention)) return;
 
-      // 4. No API key configured: keep the old static roast behaviour.
-      if (!OPENROUTER_API_KEY) {
+      // 4. No API key on either provider: keep the old static behaviour.
+      if (!HAS_LLM_KEY) {
         await handleBotPing(message);
         return;
       }
@@ -3109,10 +3262,22 @@ client.once(CLIENT_READY_EVENT, () => {
   console.log(
     "🆘 Or use the slash commands: /help (staff) /poof /poofperm"
   );
+  const nlpProviders = buildProviders();
+
+  // A universal key we could not sniff and no LLM_URL/LLM_MODEL given:
+  // it would hit the OpenRouter endpoint with a foreign key and 401.
+  if (LLM_API_KEY && nlpProviders.some((p) => p.name === "Custom") && !LLM_URL) {
+    console.warn(
+      "⚠️ LLM_API_KEY not recognized (expected sk-or-... or gsk_...) and LLM_URL is not set - set LLM_URL + LLM_MODEL for this provider."
+    );
+  }
+
   console.log(
-    OPENROUTER_API_KEY
-      ? `🧠 NLP enabled: OpenRouter model "${OPENROUTER_MODEL}" (mention or DM Uriel to talk)`
-      : "🧠 NLP disabled: OPENROUTER_API_KEY not set - mentions fall back to static roasts."
+    nlpProviders.length > 0
+      ? `🧠 NLP enabled: ${nlpProviders
+          .map((p) => `${p.name} "${p.model}"`)
+          .join(" -> ")}${nlpProviders.length > 1 ? " (auto-fallback)" : ""} (mention or DM Uriel to talk)`
+      : "🧠 NLP disabled: set LLM_API_KEY (any provider) - mentions fall back to static roasts."
   );
 
   registerSlashCommands();

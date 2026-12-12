@@ -6,7 +6,7 @@ A Discord moderation + personality bot built around Uriel, the Demon-like Judge 
 
 ## Features
 
-- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (OpenRouter API), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
+- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (universal `LLM_API_KEY` — any provider's key works, auto-detected — OpenRouter primary with automatic Groq fallback), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
 - **💨 Poof** — reply to a message with `poof` (or `poof: reason`, or `/poof <id>`) to delete it, followed by an in-character verdict
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
 - **🎚️ Permission tiers** — server owner → full perms → staff rank ladder → event winners, with hard protections (Slime, owner, protected roles) and a full staff hierarchy
@@ -29,9 +29,12 @@ npm start
 | Variable | Required | Purpose |
 |---|---|---|
 | `DISCORD_TOKEN` | ✅ | Bot token from the Developer Portal |
-| `OPENROUTER_API_KEY` | for NLP | Key from <https://openrouter.ai/settings/keys> — without it, mentions fall back to static roasts |
+| `LLM_API_KEY` | for NLP | **Universal** — any provider's key (`sk-or-…` = OpenRouter, `gsk_…` = Groq, anything else needs `LLM_URL`+`LLM_MODEL`) — without it, mentions fall back to static roasts |
+| `LLM_URL` / `LLM_MODEL` | optional | Endpoint + model for keys the bot can't recognize by prefix |
 | `DATABASE_URL` | optional | Neon/Postgres connection string — without it, data lives in `uriel_data.json` |
 | `OPENROUTER_MODEL` | optional | Default `openrouter/free` (auto-routes to a free model — $0 but 50 req/day, 1,000 after $10 credits) |
+| `GROQ_API_KEY` | optional | Fallback provider — used automatically whenever OpenRouter is unavailable (rate limit, outage, no key) |
+| `GROQ_MODEL` | optional | Fallback model, default `openai/gpt-oss-120b` |
 | `CHAT_COOLDOWN_MS` | optional | Per-user gap between model calls (default `5000`) |
 | `AI_STYLE` | optional | `0` = static roasts/verdicts only (free) |
 | `FLIRT_SILENCE_MS` | optional | Silence after a flirt rejection (default `3600000` = 1 hour) |
@@ -70,4 +73,4 @@ Edit **`uriel_prompt.txt`** and restart to change Uriel's personality. A built-i
 
 ## Stack
 
-[discord.js](https://discord.js.org) · [OpenRouter](https://openrouter.ai) · [Neon](https://neon.tech) (optional) · Node ≥ 18
+[discord.js](https://discord.js.org) · [OpenRouter](https://openrouter.ai) (primary) · [Groq](https://console.groq.com) (fallback) · [Neon](https://neon.tech) (optional) · Node ≥ 18
