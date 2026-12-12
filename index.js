@@ -66,6 +66,7 @@ const {
   EmbedBuilder,
   GatewayIntentBits,
   Events,
+  Partials,
   SlashCommandBuilder,
   ActionRowBuilder,
   ButtonBuilder,
@@ -1021,6 +1022,15 @@ loadPersona();
 //
 // Only MESSAGE_CONTENT is privileged (needs the Developer Portal toggle).
 // Guilds / GuildMessages / DirectMessages are all standard intents.
+//
+// PARTIALS: without Partials.Channel, discord.js silently DROPS every
+// DM messageCreate. Discord has NOT emitted CHANNEL_CREATE for DM
+// channels since API v8, so DM channels are never in the cache; the
+// Channel partial lets discord.js build the channel from the incoming
+// message packet instead of discarding it. Symptom when missing: guild
+// commands work perfectly while DMs get absolute silence. Guilds are
+// unaffected because guild channels ARE cached.
+// Partials.Message is included so partial messages behave consistently.
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -1028,6 +1038,7 @@ const client = new Client({
     GatewayIntentBits.DirectMessages, // REQUIRED for DM MESSAGE_CREATE
     GatewayIntentBits.MessageContent, // privileged - portal toggle needed
   ],
+  partials: [Partials.Channel, Partials.Message],
 });
 
 // Intents without which Uriel cannot work at all. Checked at boot so a
@@ -3849,6 +3860,17 @@ client.on(Events.MessageCreate, async (message) => {
     if (message.author.bot) return;   // no guild guard: works in every server AND in DMs
 
     const raw = message.content || "";
+
+    // DM receipt marker: if a DM arrives, this line prints BEFORE any
+    // processing. No📩 line after sending a DM = Discord isn't delivering
+    // events (intents/build); a 📩 line but no reply = handler-side.
+    if (!message.guild) {
+      console.log(
+        `📩 DM from ${message.author.tag} (${message.author.id}) ` +
+          `len=${raw.length} content=${JSON.stringify(raw.slice(0, 80))}`
+      );
+    }
+
     checkMessageContent(raw, message);
 
     const mentionsBot =
@@ -3986,6 +4008,28 @@ client.once(CLIENT_READY_EVENT, () => {
     `🔐 Admin mode: DM password sessions, ${Math.round(ADMIN_SESSION_MS / 60000)} min ` +
       `(roleplay off, full roles/perms access, changes need confirmation)`
   );
+
+  // DM-safety diagnostics (ported from the old Poofie build).
+  try {
+    const djsVersion = require("discord.js").version;
+    console.log(`🔍 discord.js version running: ${djsVersion}`);
+    if (["14.26.2", "14.26.3"].includes(djsVersion)) {
+      console.log(
+        "⚠️ WARNING: this discord.js version DROPS DM events (known bug). Need 14.26.4+."
+      );
+    }
+  } catch (error) {
+    console.log("🔍 discord.js version: unknown", error.message);
+  }
+
+  console.log(
+    `🧩 Partials enabled: ${(client.options.partials || []).join(", ") || "NONE"}`
+  );
+  if (!(client.options.partials || []).includes(Partials.Channel)) {
+    console.log(
+      "⚠️ WARNING: Partials.Channel missing - DM messageCreate will be silently DROPPED."
+    );
+  }
 
   registerSlashCommands();
 });
