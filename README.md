@@ -1,13 +1,10 @@
-# Uriel 💨🔥
+# Uriel
 
-**"THE HEAVENS SHALL WITNESS YOUR JUDGMENT!"**
 
 A Discord moderation + personality bot built around Uriel, the Demon-like Judge of Fire from *Omniscient Reader's Viewpoint*. Replies in character through an LLM, roasts unauthorized users, and "poofs" (deletes) messages on command.
 
 ## Features
 
-- **💬 NLP chat** — `@Uriel` or DM him and he replies in character (**Cloudflare Workers AI primary** on your own account — cheap free-tier neurons — with automatic fallback chain: Cloudflare → OpenRouter → Groq; universal `LLM_API_KEY` also works, auto-detected), with your server's role hierarchy, booster/staff status, and user IDs fed to the model so he addresses people correctly
-- **🔐 Admin mode** — send the password (`urielxartemis` by default) in Uriel's DMs and roleplay turns off for 30 minutes: he answers anything about roles, members and every permission from a live server snapshot, and can *propose* changes (roles, permissions, kick/ban) — each one always waits for an ✅/❌ confirmation, while plain reads need none
 - **💨 Poof** — reply to a message with `poof` (or `poof: reason`, or `/poof <id>`) to delete it, followed by an in-character verdict
 - **🎭 AI roasts** — unauthorized attempts get context-aware roasts in Uriel's voice (static fallback lines if the API is down)
 - **🎚️ Permission tiers** — server owner → full perms → staff rank ladder → event winners, with hard protections (Slime, owner, protected roles) and a full staff hierarchy
